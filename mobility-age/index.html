@@ -4622,13 +4622,30 @@ function syncControlValues(clone){
       '.vo2-table tbody tr:nth-child(even){background:var(--tan);}' +
       '</style>';
 
+    // Member's display name for the report title: "First Last".
+    // Prefer the First/Last Name inputs; fall back to parsing the legacy
+    // Member Name field ("Last, First" or "First Last").
+    var reportMemberName = (function(){
+      function val(id){ var el = document.getElementById(id); return el ? String(el.value||'').replace(/\s+/g,' ').trim() : ''; }
+      var f = val('firstName'), l = val('lastName');
+      if (f || l) return (f + (f && l ? ' ' : '') + l).trim();
+      var m = val('memberName');
+      if (!m) return '';
+      if (m.indexOf(',') >= 0){
+        var parts = m.split(',');
+        var last = (parts[0]||'').trim(), first = parts.slice(1).join(',').trim();
+        return (first + (first && last ? ' ' : '') + last).trim();
+      }
+      return m;
+    })();
+
     var header = ''
       + '<div class="report-header">'
       +   '<div class="report-logo">'
       +     (logoSrc ? '<img src="'+esc(logoSrc)+'" alt="'+esc(logoAlt)+'">' : '')
       +   '</div>'
       +   '<div class="report-title-block">'
-      +     '<h1 class="report-title">Your Health Span Mobility Index<sup>™</sup> Report</h1>'
+      +     '<h1 class="report-title">Health Span Mobility Index<sup>™</sup> Report'+(reportMemberName ? ' for '+esc(reportMemberName) : '')+'</h1>'
       +     '<div class="report-patent">The Health Span Mobility Index<sup>™</sup> app and protocol are Patent Pending.</div>'
       +   '</div>'
       + '</div>'
