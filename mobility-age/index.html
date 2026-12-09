@@ -312,7 +312,7 @@ tr.mae-row.mae-older-row   td { background: rgba(239,68,68,.07); }
 <!-- Netlify Identity: gate the app behind login -->
 <script src="https://identity.netlify.com/v1/netlify-identity-widget.js"></script>
 </head>
-<body data-v='v10' data-app-version="2026.12.06">
+<body data-v='v10' data-app-version="2026.12.09">
 
 
 <!-- print cover (print-only) -->
@@ -497,8 +497,7 @@ var timer = setInterval(function(){
         <div class="row"><label>Sit &amp; Reach (in)</label><input id="sit" type="number" step="0.01" placeholder="inches"></div>
         <div class="row"><label>TUG (sec)</label><input id="tug" type="number" step="0.01" min="4" max="15" placeholder="seconds (max 15)"></div>
         <div class="row"><label>Mid-Thigh Pull (kg)</label><input id="mtp_raw" type="number" step="0.1" placeholder="kg"></div>
-        <div class="row"><label>Mid-Thigh Pull Right (percentile)</label><input id="mtp_r" type="number" min="0.01" max="99.99" step="0.01" placeholder="0.01–99.99"></div>
-        <div class="row"><label>Mid-Thigh Pull Left (percentile)</label><input id="mtp_l" type="number" min="0.01" max="99.99" step="0.01" placeholder="0.01–99.99"></div>
+        <div class="row"><label>Mid-Thigh Pull (percentile)</label><input id="mtp" type="number" min="0.01" max="99.99" step="0.01" placeholder="0.01–99.99"></div>
       </div>
       <div>
         <div class="row"><label>Postural Sway Right (cm/s)</label><input id="sway_r_raw" type="number" step="0.01" placeholder="cm/s"></div>
@@ -1262,7 +1261,7 @@ window.computeAgeFromDob = computeAgeFromDob;
     var ageNum = (typeof computeAgeFromDob === 'function') ? computeAgeFromDob(dobRaw) : NaN;
     var age = (Number.isFinite(ageNum) && ageNum > 0) ? String(ageNum) : '';
     var sex = document.getElementById('sex').value.trim();
-    var ids = ['sit','tug','mtp_r','mtp_l','sway_r','sway_l','grip_r','grip_l','vo2'];
+    var ids = ['sit','tug','mtp','sway_r','sway_l','grip_r','grip_l','vo2'];
     if(!(age && sex)) return false;
     for(var i=0;i<ids.length;i++){
       var v = document.getElementById(ids[i]).value.trim();
@@ -1276,7 +1275,7 @@ function clearAll(){
   // Clear input controls (safe if some IDs don't exist)
   var ids = [
     'tester','location','memberName','firstName','lastName',
-    'phone','sex','dob','age','draftRecordId','body_weight_lbs','sit','tug','mtp_raw','mtp_r','mtp_l','sway_r_raw','sway_r','sway_l_raw','sway_l','grip_r_raw','grip_r','grip_l_raw','grip_l','vo2',
+    'phone','sex','dob','age','draftRecordId','body_weight_lbs','sit','tug','mtp_raw','mtp','sway_r_raw','sway_r','sway_l_raw','sway_l','grip_r_raw','grip_r','grip_l_raw','grip_l','vo2',
     'decl_vo2','decl_tug','decl_sr','decl_end',
     'decl_grip','decl_sway','decl_mtp',
     'decl_scn'
@@ -1337,7 +1336,7 @@ var MULTI_DRAFT_KEY = 'hsmi_drafts_v2';
 var DRAFT_IDS = [
   'tester','testDate','location','memberName','firstName','lastName',
   'phone','sex','dob','draftRecordId','body_weight_lbs',
-  'sit','tug','mtp_raw','mtp_r','mtp_l',
+  'sit','tug','mtp_raw','mtp',
   'sway_r_raw','sway_r','sway_l_raw','sway_l',
   'grip_r_raw','grip_r','grip_l_raw','grip_l',
   'vo2'
@@ -1505,6 +1504,13 @@ function escapeDraftHtml(s){
 })();
 
 function restoreDraftFields(fields){
+  // Legacy drafts (saved while MTP had separate Right/Left percentile fields)
+  // carry mtp_r / mtp_l instead of mtp. Fold them into the single field.
+  if (fields && fields.mtp == null && (fields.mtp_r != null || fields.mtp_l != null)){
+    var legacy = [fields.mtp_r, fields.mtp_l].map(Number).filter(function(n){ return isFinite(n) && n > 0; });
+    fields = Object.assign({}, fields);
+    if (legacy.length) fields.mtp = String(legacy.reduce(function(a,b){ return a+b; }, 0) / legacy.length);
+  }
   for (var id in fields){
     if (!Object.prototype.hasOwnProperty.call(fields, id)) continue;
     var el = document.getElementById(id);
@@ -1713,8 +1719,7 @@ var VALIDATION_RULES = {
   tug:   { min: 4,   max: 15,   label: "TUG (sec)" },
   sit:   { min: 4,   max: 30,   label: "Sit & Reach (in)" },
   vo2:   { min: 10,  max: 80,   label: "VO₂ Max (ml/kg/min)" },
-  mtp_l: { min: 1,   max: 99,   label: "Mid-Thigh Pull percentile (Left)" },
-  mtp_r: { min: 1,   max: 99,   label: "Mid-Thigh Pull percentile (Right)" },
+  mtp:   { min: 1,   max: 99,   label: "Mid-Thigh Pull percentile" },
   grip_l:{ min: 1,   max: 99,   label: "Grip percentile (Left)" },
   grip_r:{ min: 1,   max: 99,   label: "Grip percentile (Right)" },
   sway_l:{ min: 1,   max: 99,   label: "Sway percentile (Left)" },
@@ -2728,7 +2733,7 @@ function renderTrajectoryTable(series, age0, endAge){
       })();
       function num(id){ var v = Number(document.getElementById(id).value); return isFinite(v)?v:0; }
       var sit=num('sit'), tugRaw=num('tug'), vo2Raw=num('vo2');
-      var mtp_r_pct=clamp(num('mtp_r'),0.0001,99.9999), mtp_l_pct=clamp(num('mtp_l'),0.0001,99.9999);
+      var mtp_pct=clamp(num('mtp'),0.0001,99.9999);
       var sway_r_pct=clamp(num('sway_r'),0.0001,99.9999), sway_l_pct=clamp(num('sway_l'),0.0001,99.9999);
       var grip_r_pct=clamp(num('grip_r'),0.0001,99.9999), grip_l_pct=clamp(num('grip_l'),0.0001,99.9999);
       var grip_r_raw=num('grip_r_raw'), grip_l_raw=num('grip_l_raw');
@@ -2824,8 +2829,8 @@ function capZ(z, cap = ZCAP){ return Math.max(-cap, Math.min(z, cap)); }
 var z_sit   = zFromRaw(sit,    srMeanAdj, sr.sd, false);
 var z_tug_raw = zFromRaw(tugRaw, tgMeanAdj, tg.sd, true);   // TUG: lower=better handled by helper
 var z_vo2   = zFromRaw(vo2Raw, v2MeanAdj, v2.sd, false);
-var z_mtp   = zFromPct((mtp_r_pct + mtp_l_pct)/2.0); // MTP percentile already runs higher=better, same as grip/sway — no inversion needed
-var z_sway  = zFromPct((sway_r_pct + sway_l_pct)/2.0); // sway percentile already runs higher=better, same as grip/MTP — no inversion needed
+var z_mtp   = zFromPct(mtp_pct);
+var z_sway  = zFromPct((sway_r_pct + sway_l_pct)/2.0);
 var z_grip  = zFromPct((grip_r_pct + grip_l_pct)/2.0);
 
 // 4) apply caps only to TUG and VO2
@@ -2909,7 +2914,7 @@ var wz = {
         tbody.innerHTML = ''
           + rowHtml('Sit & Reach (in) (MAE capped 21–95)', z_sit, mae.sit)
           + rowHtml('TUG (MAE capped 21–95; z capped ±'+ZCAP+')', z_tug, mae.tug)
-          + rowHtml('Mid-Thigh Pull (avg R/L pct; MAE capped 21–95)', z_mtp, mae.mtp)
+          + rowHtml('Mid-Thigh Pull (MAE capped 21–95)', z_mtp, mae.mtp)
           + rowHtml('Postural Sway (avg R/L pct; MAE capped 21–95)', z_sway, mae.sway)
           + rowHtml('Grip Strength (avg R/L pct; MAE capped 21–95)', z_grip, mae.grip)
           + rowHtml('VO₂ Max (MAE capped 21–95)', z_vo2, mae.vo2);
@@ -2938,7 +2943,7 @@ var wz = {
                  mtp: mtp_raw_kg,
                  body_weight_kg: body_weight_kg },
           pct: {
-            mtp: (mtp_r_pct + mtp_l_pct)/2.0,
+            mtp: mtp_pct,
             sway: (sway_r_pct + sway_l_pct)/2.0,
             grip: (grip_r_pct + grip_l_pct)/2.0
           },
@@ -3082,13 +3087,9 @@ Drop this whole block just before
     "type": "id",
     "value": "vo2"
   },
-  "mtp_r_pct": {
+  "mtp_pct": {
     "type": "id",
-    "value": "mtp_r"
-  },
-  "mtp_l_pct": {
-    "type": "id",
-    "value": "mtp_l"
+    "value": "mtp"
   },
   "grip_r_pct": {
     "type": "id",
@@ -3148,7 +3149,7 @@ Drop this whole block just before
     'timestamp_local','app_version','name_full','phone','tester','location','sex','age','dob',
     'body_weight_lbs','body_weight_kg',
     'tug_s','vo2_mlkgmin','sitreach_in',
-    'mtp_kg','mtp_r_pct','mtp_l_pct',
+    'mtp_kg','mtp_pct',
     'sway_r_cms','sway_r_pct','sway_l_cms','sway_l_pct',
     'grip_r_kg','grip_r_pct','grip_l_kg','grip_l_pct',
     'mae_sitreach','mae_tug','mae_mtp','mae_sway','mae_grip','mae_vo2',
@@ -3210,8 +3211,7 @@ Drop this whole block just before
   const LABEL_MAP=[
     {key:'vo2_mlkgmin', re:/vo\s*2|v[\.\u0307]?o\s*2|oxygen|ml\s*\/\s*kg\s*\/\s*min/i},
     {key:'sitreach_in', re:/sit\s*&?\s*reach|sit.?and.?reach|reach\s*\((in|cm)\)/i},
-    {key:'mtp_r_pct',   re:/(\bmtp\b|metatars|toe\s*-?\s*press|toe\s*-?\s*flex)[^a-z0-9]*(right|\br\b)/i},
-    {key:'mtp_l_pct',   re:/(\bmtp\b|metatars|toe\s*-?\s*press|toe\s*-?\s*flex)[^a-z0-9]*(left|\bl\b)/i},
+    {key:'mtp_pct',     re:/(\bmtp\b|mid-?\s*thigh\s*pull)[^a-z0-9]*percentile/i},
     {key:'grip_r_pct',  re:/grip[^a-z0-9]*(right|\br\b)/i},
     {key:'grip_l_pct',  re:/grip[^a-z0-9]*(left|\bl\b)/i},
     {key:'sway_r_pct',  re:/sway[^a-z0-9]*(right|\br\b)/i},
@@ -3254,8 +3254,7 @@ Drop this whole block just before
       vo2_mlkgmin: getValFromMap('vo2_mlkgmin') || (vo2J && (vo2J.value||vo2J.vo2)) || labels.vo2_mlkgmin || '',
       sitreach_in: getValFromMap('sitreach_in') || (srJ && (srJ.value||srJ.sit_reach)) || labels.sitreach_in || '',
       mtp_kg:     (document.getElementById('mtp_raw')||{}).value || '',
-      mtp_r_pct: getValFromMap('mtp_r_pct') || labels.mtp_r_pct || '',
-      mtp_l_pct: getValFromMap('mtp_l_pct') || labels.mtp_l_pct || '',
+      mtp_pct:   getValFromMap('mtp_pct') || labels.mtp_pct || '',
       sway_r_cms: (document.getElementById('sway_r_raw')||{}).value || '',
       sway_r_pct: getValFromMap('sway_r_pct') || labels.sway_r_pct || '',
       sway_l_cms: (document.getElementById('sway_l_raw')||{}).value || '',
@@ -4181,9 +4180,7 @@ function syncControlValues(clone){
       if (map['Sit & Reach (in)'] != null) rows.push(['Sit & Reach', take('Sit & Reach (in)') + ' in']);
       if (map['TUG (sec)'] != null) rows.push(['TUG', take('TUG (sec)') + ' sec']);
       if (map['Mid-Thigh Pull (kg)'] != null) rows.push(['Mid-Thigh Pull', take('Mid-Thigh Pull (kg)') + ' kg']);
-      if (map['Mid-Thigh Pull Right (percentile)'] != null && map['Mid-Thigh Pull Left (percentile)'] != null){
-        rows.push(['Mid-Thigh Pull Right / Left (percentile)', take('Mid-Thigh Pull Right (percentile)') + ' / ' + take('Mid-Thigh Pull Left (percentile)')]);
-      }
+      if (map['Mid-Thigh Pull (percentile)'] != null) rows.push(['Mid-Thigh Pull (percentile)', take('Mid-Thigh Pull (percentile)')]);
       if (map['Postural Sway Right (cm/s)'] != null && map['Postural Sway Right (percentile)'] != null){
         rows.push(['Postural Sway Right (cm/s, percentile)', take('Postural Sway Right (cm/s)') + ' / ' + take('Postural Sway Right (percentile)')]);
       }
@@ -4210,7 +4207,7 @@ function syncControlValues(clone){
     function testInfo(rawName){
       if (/^Sit\s*&\s*Reach/i.test(rawName)) return { resultsName:'Sit & Reach', appendixName:'Sit & Reach (in)', phrase:'flexibility (Sit & Reach)' };
       if (/^TUG/i.test(rawName)) return { resultsName:'Timed Up & Go (TUG)', appendixName:'TUG (sec)', phrase:'functional mobility (TUG)' };
-      if (/^Mid-Thigh Pull/i.test(rawName)) return { resultsName:'Mid-Thigh Pull', appendixName:'Mid-Thigh Pull (avg R/L pct)', phrase:'muscular strength (Mid-Thigh Pull)' };
+      if (/^Mid-Thigh Pull/i.test(rawName)) return { resultsName:'Mid-Thigh Pull', appendixName:'Mid-Thigh Pull', phrase:'muscular strength (Mid-Thigh Pull)' };
       if (/^Postural Sway/i.test(rawName)) return { resultsName:'Postural Sway', appendixName:'Postural Sway (avg R/L pct)', phrase:'balance (Postural Sway)' };
       if (/^Grip Strength/i.test(rawName)) return { resultsName:'Grip Strength', appendixName:'Grip Strength (avg R/L pct)', phrase:'grip strength' };
       if (/^VO/i.test(rawName)) return { resultsName:'VO₂ Max', appendixName:'VO₂ Max', phrase:'aerobic capacity (VO₂ Max)' };
